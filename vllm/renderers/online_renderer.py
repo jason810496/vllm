@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 from collections.abc import Sequence
 from http import HTTPStatus
-from typing import Any
+from typing import Any, Protocol
 
 from openai_harmony import Message as OpenAIMessage
 
@@ -36,7 +36,12 @@ from vllm.inputs import (
 )
 from vllm.logger import init_logger
 from vllm.parser import Parser, ParserManager
-from vllm.renderers import BaseRenderer, ChatParams, merge_kwargs
+from vllm.renderers import (
+    BaseRenderer,
+    ChatParams,
+    TokenizeParams,
+    merge_kwargs,
+)
 from vllm.renderers.inputs.preprocess import (
     parse_model_prompt,
     prompt_to_seq,
@@ -47,7 +52,19 @@ from vllm.utils.mistral import mt as _mt
 logger = init_logger(__name__)
 
 
-def _reused_prompt_token_ids(request: Any) -> list[int] | None:
+class RendererRequest(Protocol):
+    def build_tok_params(self, model_config: ModelConfig) -> TokenizeParams: ...
+
+
+class RendererChatRequest(RendererRequest, Protocol):
+    def build_chat_params(
+        self,
+        default_template: str | None,
+        default_template_content_format: ChatTemplateContentFormatOption,
+    ) -> ChatParams: ...
+
+
+def _reused_prompt_token_ids(request: RendererRequest) -> list[int] | None:
     """Pop prompt token ids forwarded for decode-side reuse, if any.
 
     Disaggregated serving carries the prefill stage's ids in
@@ -321,7 +338,7 @@ class OnlineRenderer:
 
     async def preprocess_completion(
         self,
-        request: Any,
+        request: RendererRequest,
         prompt_input: str | list[str] | list[int] | list[list[int]] | None,
         prompt_embeds: bytes | list[bytes] | None,
         *,
@@ -337,7 +354,7 @@ class OnlineRenderer:
 
     async def preprocess_cmpl(
         self,
-        request: Any,
+        request: RendererRequest,
         prompts: Sequence[PromptType | bytes],
         *,
         skip_mm_cache: bool = False,
@@ -369,7 +386,7 @@ class OnlineRenderer:
 
     async def preprocess_chat(
         self,
-        request: Any,
+        request: RendererChatRequest,
         messages: list[Any],
         default_template: str | None,
         default_template_content_format: ChatTemplateContentFormatOption,
